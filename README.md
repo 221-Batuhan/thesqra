@@ -112,8 +112,4 @@ Requirements: Node.js 18+ and npm. Install and run the server and client separat
 
 The Express API can be deployed to Render or Railway; the Vite client can be deployed to Vercel. Configure `FINNHUB_API_KEY`, `GEMINI_API_KEY`, and `ALLOWED_ORIGIN` on the backend, and set `VITE_API_URL` to the deployed API base URL when building the client. Free-tier backend services may sleep between requests, so plan for a cold-start delay on the first visit and stream connection.
 
-## Roadmap
 
-- Persist market and sentiment history in SQLite or PostgreSQL.
-- Add 30-day and longer-term sentiment/price trendlines backed by stored history.
-- Replace the Live Demo and screenshot/GIF placeholders above with deployment and product captures.
