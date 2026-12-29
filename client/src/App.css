@@ -1,0 +1,71 @@
+.sentiment-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid currentColor;
+  border-radius: 9999px;
+  padding: 4px 8px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.sentiment-positive {
+  color: #10b981;
+}
+
+.sentiment-negative {
+  color: #ef4444;
+}
+
+.sentiment-neutral {
+  color: #a1a1aa;
+}
+
+.sentiment-scale {
+  position: relative;
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #ef4444 0%, #71717a 50%, #10b981 100%);
+}
+
+.sentiment-scale-center {
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  height: 9px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.sentiment-scale-marker {
+  position: absolute;
+  top: 50%;
+  height: 9px;
+  width: 9px;
+  border: 2px solid #111113;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.sentiment-scale-positive {
+  background-color: #10b981;
+}
+
+.sentiment-scale-negative {
+  background-color: #ef4444;
+}
+
+.sentiment-scale-neutral {
+  background-color: #a1a1aa;
+}
+
+.sentiment-chart-tooltip {
+  min-width: 205px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: #171719;
+  padding: 10px 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}

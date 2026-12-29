@@ -1,0 +1,20 @@
+{
+  "name": "thesqra-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "REST API for the thesqra Financial News Sentiment Terminal",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0"
+  }
+}
