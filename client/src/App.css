@@ -69,3 +69,33 @@
   padding: 10px 12px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
+
+@keyframes price-tick-up {
+  from {
+    color: #10b981;
+    text-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+  }
+  to {
+    color: #fafafa;
+    text-shadow: none;
+  }
+}
+
+@keyframes price-tick-down {
+  from {
+    color: #ef4444;
+    text-shadow: 0 0 12px rgba(239, 68, 68, 0.3);
+  }
+  to {
+    color: #fafafa;
+    text-shadow: none;
+  }
+}
+
+.price-tick-flash-up {
+  animation: price-tick-up 900ms ease-out;
+}
+
+.price-tick-flash-down {
+  animation: price-tick-down 900ms ease-out;
+}

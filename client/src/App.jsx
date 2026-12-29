@@ -1,12 +1,16 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { Activity, RefreshCw } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Activity, RefreshCw, X } from 'lucide-react'
 import Header from './components/Header.jsx'
+import MarketBrief from './components/MarketBrief.jsx'
 import MetricCards from './components/MetricCards.jsx'
 import NewsFeed from './components/NewsFeed.jsx'
+import QuantSignalBar from './components/QuantSignalBar.jsx'
 import SkeletonLoader from './components/SkeletonLoader.jsx'
+import WatchlistHeatmap from './components/WatchlistHeatmap.jsx'
 import './App.css'
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/+$/, '')
+const WATCHLIST_SYMBOLS = ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMZN']
 const SentimentChartView = lazy(() => import('./components/SentimentChart.jsx'))
 
 function getSentimentScore(articles = []) {
@@ -31,6 +35,15 @@ function App() {
   const [terminal, setTerminal] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [liveQuote, setLiveQuote] = useState(null)
+  const [priceFlash, setPriceFlash] = useState(null)
+  const [alertThreshold, setAlertThreshold] = useState(null)
+  const [alertToast, setAlertToast] = useState(null)
+  const terminalPrice = terminal?.price
+  const livePriceRef = useRef(null)
+  const flashTimerRef = useRef(null)
+  const previousSentimentRef = useRef(null)
+  const alertThresholdRef = useRef(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -47,6 +60,23 @@ function App() {
           throw new Error(payload.error || 'Unable to load market data.')
         }
 
+        const nextSentimentScore = getSentimentScore(payload.articles)
+        const previousSentiment = previousSentimentRef.current
+        const threshold = alertThresholdRef.current
+        if (
+          threshold !== null &&
+          previousSentiment?.symbol === symbol &&
+          previousSentiment.score >= threshold &&
+          nextSentimentScore < threshold
+        ) {
+          setAlertToast({
+            id: Date.now(),
+            symbol,
+            score: nextSentimentScore,
+            threshold,
+          })
+        }
+        previousSentimentRef.current = { symbol, score: nextSentimentScore }
         setTerminal(payload)
         setError('')
       } catch (requestError) {
@@ -65,6 +95,107 @@ function App() {
     return () => controller.abort()
   }, [symbol, requestId])
 
+  useEffect(() => {
+    if (!Number.isFinite(Number(terminalPrice))) return undefined
+
+    const eventSource = new EventSource(
+      `${API_BASE_URL}/api/stream/${encodeURIComponent(symbol)}`,
+    )
+    livePriceRef.current = Number(terminalPrice)
+
+    eventSource.onmessage = (event) => {
+      try {
+        const update = JSON.parse(event.data)
+        const price = Number(update.price)
+        const changePercent = Number(update.changePercent)
+        if (
+          update.symbol !== symbol ||
+          !Number.isFinite(price) ||
+          !Number.isFinite(changePercent)
+        ) {
+          return
+        }
+
+        const previousPrice = livePriceRef.current
+        livePriceRef.current = price
+        setLiveQuote({ ...update, price, changePercent })
+
+        if (Number.isFinite(previousPrice) && price !== previousPrice) {
+          const flash = {
+            id: Date.now(),
+            direction: price > previousPrice ? 'up' : 'down',
+          }
+          setPriceFlash(flash)
+          window.clearTimeout(flashTimerRef.current)
+          flashTimerRef.current = window.setTimeout(() => {
+            setPriceFlash((current) => (current?.id === flash.id ? null : current))
+          }, 900)
+        }
+      } catch {
+        console.error('Received an invalid price stream update.')
+      }
+    }
+
+    return () => {
+      eventSource.close()
+      livePriceRef.current = null
+      window.clearTimeout(flashTimerRef.current)
+    }
+  }, [symbol, terminalPrice])
+
+  useEffect(() => {
+    if (alertThreshold === null) return undefined
+
+    const controller = new AbortController()
+    async function refreshSentiment() {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/terminal/${encodeURIComponent(symbol)}`,
+          { signal: controller.signal },
+        )
+        const payload = await response.json()
+        if (!response.ok) {
+          throw new Error(payload.error || `Unable to refresh ${symbol} sentiment.`)
+        }
+
+        const nextScore = getSentimentScore(payload.articles)
+        const previous = previousSentimentRef.current
+        const threshold = alertThresholdRef.current
+        if (
+          threshold !== null &&
+          previous?.symbol === symbol &&
+          previous.score >= threshold &&
+          nextScore < threshold
+        ) {
+          setAlertToast({ id: Date.now(), symbol, score: nextScore, threshold })
+        }
+        previousSentimentRef.current = { symbol, score: nextScore }
+        setTerminal(payload)
+      } catch (requestError) {
+        if (requestError.name !== 'AbortError') {
+          console.error(`Unable to refresh ${symbol} sentiment:`, requestError.message)
+        }
+      }
+    }
+
+    const intervalId = window.setInterval(refreshSentiment, 60 * 1000)
+    return () => {
+      controller.abort()
+      window.clearInterval(intervalId)
+    }
+  }, [alertThreshold, symbol])
+
+  useEffect(() => {
+    if (!alertToast) return undefined
+    const timeoutId = window.setTimeout(() => setAlertToast(null), 5000)
+    return () => window.clearTimeout(timeoutId)
+  }, [alertToast])
+
+  function updateAlertThreshold(threshold) {
+    alertThresholdRef.current = threshold
+    setAlertThreshold(threshold)
+  }
+
   function selectTicker(nextSymbol) {
     const normalized = nextSymbol.trim().toUpperCase()
     if (!normalized || (normalized === symbol && !error)) return
@@ -73,6 +204,12 @@ function App() {
     setLoading(true)
     setError('')
     setTerminal(null)
+    setLiveQuote(null)
+    setPriceFlash(null)
+    setAlertToast(null)
+    livePriceRef.current = null
+    previousSentimentRef.current = null
+    window.clearTimeout(flashTimerRef.current)
   }
 
   function retryRequest() {
@@ -86,8 +223,14 @@ function App() {
   return (
     <div className="min-h-screen bg-terminal text-primary">
       <Header
+        key={symbol}
         symbol={symbol}
-        isDemoData={terminal?.isDemoData ?? true}
+        isDemoData={terminal ? (terminal.isDemoData || liveQuote?.isDemoData) : true}
+        onSelectTicker={selectTicker}
+      />
+      <WatchlistHeatmap
+        symbols={WATCHLIST_SYMBOLS}
+        activeSymbol={symbol}
         onSelectTicker={selectTicker}
       />
 
@@ -140,24 +283,38 @@ function App() {
         ) : terminal ? (
           <div className="space-y-5">
             <MetricCards
-              price={terminal.price}
-              changePercent={terminal.changePercent}
+              price={liveQuote?.price ?? terminal.price}
+              changePercent={liveQuote?.changePercent ?? terminal.changePercent}
               articles={terminal.articles}
               sentimentBreakdown={terminal.sentimentBreakdown}
               sentimentScore={sentimentScore}
+              priceFlash={priceFlash?.direction}
+              priceFlashKey={priceFlash?.id}
             />
 
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(280px,0.8fr)]">
-              <Suspense
-                fallback={
-                  <div
-                    className="h-[340px] animate-pulse rounded-xl border border-line bg-panel sm:h-[390px]"
-                    aria-label="Loading sentiment chart"
+              <div className="min-w-0 space-y-3">
+                <QuantSignalBar
+                  quantMetrics={terminal.quantMetrics}
+                  alertThreshold={alertThreshold}
+                  onAlertThresholdChange={updateAlertThreshold}
+                />
+                <Suspense
+                  fallback={
+                    <div
+                      className="h-[340px] animate-pulse rounded-xl border border-line bg-panel sm:h-[390px]"
+                      aria-label="Loading sentiment chart"
+                    />
+                  }
+                >
+                  <SentimentChartView
+                    key={symbol}
+                    data={terminal.chartData}
+                    symbol={symbol}
+                    compareSymbols={WATCHLIST_SYMBOLS}
                   />
-                }
-              >
-                <SentimentChartView data={terminal.chartData} symbol={symbol} />
-              </Suspense>
+                </Suspense>
+              </div>
               <SignalComposition
                 score={sentimentScore}
                 breakdown={terminal.sentimentBreakdown}
@@ -165,6 +322,7 @@ function App() {
               />
             </div>
 
+            <MarketBrief marketBrief={terminal.marketBrief} />
             <NewsFeed articles={terminal.articles} />
           </div>
         ) : null}
@@ -174,6 +332,32 @@ function App() {
         <span>THESQRA TERMINAL <span className="text-white/20">·</span> MARKET DATA FOR RESEARCH</span>
         <span className="font-mono">NOT INVESTMENT ADVICE</span>
       </footer>
+      {alertToast && (
+        <div
+          key={alertToast.id}
+          className="fixed bottom-5 right-5 z-50 flex max-w-sm items-start gap-3 rounded-lg border border-negative/25 bg-[#171719] px-4 py-3 shadow-xl"
+          role="alert"
+          aria-live="assertive"
+        >
+          <span className="mt-1 size-2 shrink-0 rounded-full bg-negative" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-primary">
+              {alertToast.symbol} sentiment alert
+            </p>
+            <p className="mt-1 text-[10px] leading-4 text-muted">
+              Sentiment crossed below {alertToast.threshold} ({alertToast.score}/100).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAlertToast(null)}
+            className="rounded p-1 text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-positive/50"
+            aria-label="Dismiss sentiment alert"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

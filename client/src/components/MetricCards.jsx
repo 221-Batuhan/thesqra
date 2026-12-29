@@ -6,7 +6,15 @@ const sentimentLabels = {
   negative: 'Bearish',
 }
 
-function MetricCards({ price, changePercent, articles, sentimentBreakdown, sentimentScore }) {
+function MetricCards({
+  price,
+  changePercent,
+  articles,
+  sentimentBreakdown,
+  sentimentScore,
+  priceFlash,
+  priceFlashKey,
+}) {
   const priceChange = Number(changePercent) || 0
   const sentiment =
     sentimentScore > 5 ? 'positive' : sentimentScore < -5 ? 'negative' : 'neutral'
@@ -32,7 +40,12 @@ function MetricCards({ price, changePercent, articles, sentimentBreakdown, senti
           <TrendingUp size={15} className="text-muted/70" />
         </div>
         <div className="mt-5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="font-mono text-[27px] font-medium leading-none tracking-[-0.06em] text-primary tabular-nums">
+          <span
+            key={priceFlashKey ?? 'price'}
+            className={`font-mono text-[27px] font-medium leading-none tracking-[-0.06em] text-primary tabular-nums ${
+              priceFlash ? `price-tick-flash-${priceFlash}` : ''
+            }`}
+          >
             {Number(price).toLocaleString('en-US', {
               style: 'currency',
               currency: 'USD',

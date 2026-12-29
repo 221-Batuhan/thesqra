@@ -2,6 +2,9 @@ const axios = require("axios");
 
 const FINNHUB_BASE_URL = "https://finnhub.io/api/v1";
 const REQUEST_TIMEOUT_MS = 8000;
+const LIVE_QUOTE_TTL_MS = 10000;
+const liveQuoteCache = new Map();
+const warnedQuoteSymbols = new Set();
 const MOCK_PRICES = {
   AAPL: 198.45,
   AMZN: 224.12,
@@ -164,4 +167,73 @@ async function getMarketData(symbol) {
   };
 }
 
-module.exports = { getMarketData };
+async function getPriceTick(symbol, { price, changePercent, basePrice, signal }) {
+  const apiKey = process.env.FINNHUB_API_KEY?.trim();
+  if (apiKey) {
+    const cachedQuote = liveQuoteCache.get(symbol);
+    if (cachedQuote && cachedQuote.expiresAt > Date.now()) {
+      return { ...cachedQuote.value, time: new Date().toISOString() };
+    }
+
+    try {
+      const response = await axios.get(`${FINNHUB_BASE_URL}/quote`, {
+        params: { symbol, token: apiKey },
+        timeout: REQUEST_TIMEOUT_MS,
+        signal,
+      });
+      const quote = response.data;
+      if (!Number.isFinite(quote.c) || quote.c <= 0) {
+        throw new Error("Finnhub returned an invalid quote");
+      }
+
+      const value = {
+        symbol,
+        price: quote.c,
+        changePercent: Number.isFinite(quote.dp) ? quote.dp : changePercent,
+        isDemoData: false,
+      };
+      liveQuoteCache.set(symbol, {
+        value,
+        expiresAt: Date.now() + LIVE_QUOTE_TTL_MS,
+      });
+      warnedQuoteSymbols.delete(symbol);
+      return { ...value, time: new Date().toISOString() };
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+      if (!warnedQuoteSymbols.has(symbol)) {
+        console.warn(`Finnhub quote unavailable for ${symbol}; using simulated price ticks.`);
+        warnedQuoteSymbols.add(symbol);
+      }
+    }
+  }
+
+  const currentPrice = Number(price);
+  if (!Number.isFinite(currentPrice) || currentPrice <= 0) {
+    throw new Error(`Cannot simulate a price tick for ${symbol} without a valid price.`);
+  }
+
+  const movement = (Math.random() * 2 - 1) * 0.0003;
+  let nextPrice = Number((currentPrice * (1 + movement)).toFixed(2));
+  if (nextPrice === currentPrice) {
+    nextPrice = Number((currentPrice + (movement >= 0 ? 0.01 : -0.01)).toFixed(2));
+  }
+  const referencePrice =
+    Number.isFinite(basePrice) && basePrice > 0
+      ? basePrice
+      : currentPrice / (1 + Number(changePercent || 0) / 100);
+
+  return {
+    symbol,
+    price: nextPrice,
+    changePercent:
+      referencePrice > 0
+        ? Number((((nextPrice / referencePrice) - 1) * 100).toFixed(2))
+        : Number(changePercent) || 0,
+    time: new Date().toISOString(),
+    isDemoData: true,
+  };
+}
+
+module.exports = { getMarketData, getPriceTick };

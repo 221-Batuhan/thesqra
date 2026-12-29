@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   Bar,
   CartesianGrid,
@@ -9,6 +10,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/+$/, '')
 
 const SENTIMENT_COLORS = {
   positive: '#10b981',
@@ -76,7 +79,48 @@ function SentimentTooltip({ active, payload, label }) {
   )
 }
 
-function SentimentChart({ data, symbol }) {
+function SentimentChart({ data, symbol, compareSymbols = [] }) {
+  const [comparisonSymbol, setComparisonSymbol] = useState('')
+  const [comparisonData, setComparisonData] = useState(null)
+  const [comparisonError, setComparisonError] = useState('')
+
+  useEffect(() => {
+    if (!comparisonSymbol || comparisonSymbol === symbol) {
+      return undefined
+    }
+
+    const controller = new AbortController()
+
+    async function loadComparison() {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/terminal/${encodeURIComponent(comparisonSymbol)}`,
+          { signal: controller.signal },
+        )
+        const payload = await response.json()
+
+        if (!response.ok) {
+          throw new Error(payload.error || `Unable to load ${comparisonSymbol}.`)
+        }
+        if (!Array.isArray(payload.chartData)) {
+          throw new Error(`Comparison history for ${comparisonSymbol} is unavailable.`)
+        }
+
+        setComparisonData({ symbol: comparisonSymbol, chartData: payload.chartData })
+      } catch (requestError) {
+        if (requestError.name !== 'AbortError') {
+          setComparisonError({
+            symbol: comparisonSymbol,
+            message: requestError.message || `Unable to load ${comparisonSymbol}.`,
+          })
+        }
+      }
+    }
+
+    loadComparison()
+    return () => controller.abort()
+  }, [comparisonSymbol, symbol])
+
   const chartData = Array.isArray(data)
     ? data.map((point) => {
         const score = Number(point.sentimentScore)
@@ -87,6 +131,17 @@ function SentimentChart({ data, symbol }) {
         }
       })
     : []
+  const activeComparisonData =
+    comparisonData?.symbol === comparisonSymbol ? comparisonData.chartData : null
+  const comparisonPoints = Array.isArray(activeComparisonData) ? activeComparisonData : []
+  const combinedChartData = chartData.map((point, index) => {
+    const score = Number(comparisonPoints[index]?.sentimentScore)
+    return {
+      ...point,
+      compareSentimentScore: Number.isFinite(score) ? Math.min(1, Math.max(-1, score)) : null,
+    }
+  })
+  const availableComparisons = compareSymbols.filter((ticker) => ticker !== symbol)
 
   return (
     <section className="min-w-0 rounded-xl border border-line bg-panel p-5 sm:p-6">
@@ -100,10 +155,34 @@ function SentimentChart({ data, symbol }) {
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-muted">
+          <label className="inline-flex items-center gap-2">
+            <span>Compare</span>
+            <select
+              value={comparisonSymbol}
+              onChange={(event) => {
+                setComparisonSymbol(event.target.value)
+                setComparisonData(null)
+                setComparisonError('')
+              }}
+              className="max-w-24 rounded-md border border-line bg-[#111113] px-2 py-1 font-mono text-[10px] text-primary outline-none focus:border-positive/50 focus:ring-1 focus:ring-positive/20"
+              aria-label="Compare sentiment with another ticker"
+            >
+              <option value="">None</option>
+              {availableComparisons.map((ticker) => (
+                <option key={ticker} value={ticker}>{ticker}</option>
+              ))}
+            </select>
+          </label>
           <span className="inline-flex items-center gap-2">
             <span className="h-px w-4 bg-zinc-200" />
             Price
           </span>
+          {comparisonSymbol && (
+            <span className="inline-flex items-center gap-2">
+              <span className="h-px w-4 border-t border-dashed border-sky-400" />
+              {comparisonSymbol} sentiment
+            </span>
+          )}
           <span className="inline-flex items-center gap-2">
             <span className="size-2 rounded-[2px] bg-positive/70" />
             Positive
@@ -115,10 +194,21 @@ function SentimentChart({ data, symbol }) {
         </div>
       </div>
 
+      {comparisonError?.symbol === comparisonSymbol && (
+        <p className="mb-2 text-[10px] text-negative" role="status">
+          {comparisonError.message}
+        </p>
+      )}
+      {comparisonSymbol && !activeComparisonData && !comparisonError && (
+        <p className="mb-2 text-[10px] text-muted" role="status">
+          Loading {comparisonSymbol} comparison…
+        </p>
+      )}
+
       <div className="h-[270px] w-full sm:h-[320px]">
         {chartData.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chartData} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
+            <ComposedChart data={combinedChartData} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
               <CartesianGrid
                 stroke="rgba(255,255,255,0.06)"
                 vertical={false}
@@ -182,6 +272,20 @@ function SentimentChart({ data, symbol }) {
                 activeDot={{ r: 3, strokeWidth: 0, fill: '#fafafa' }}
                 isAnimationActive={false}
               />
+              {comparisonSymbol && activeComparisonData && (
+                <Line
+                  yAxisId="sentiment"
+                  type="monotone"
+                  dataKey="compareSentimentScore"
+                  name={`${comparisonSymbol} sentiment`}
+                  stroke="#38bdf8"
+                  strokeWidth={1.8}
+                  strokeDasharray="4 3"
+                  dot={false}
+                  activeDot={{ r: 3, strokeWidth: 0, fill: '#38bdf8' }}
+                  isAnimationActive={false}
+                />
+              )}
             </ComposedChart>
           </ResponsiveContainer>
         ) : (
